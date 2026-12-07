@@ -1,5 +1,6 @@
 """Generate 3D reference motion and measure swarm spacing."""
 from itertools import combinations
+from time import perf_counter_ns
 import numpy as np
 from .model import advance
 from .planner import formation3d, assign_targets
@@ -8,13 +9,17 @@ SAFE = 0.75
 
 
 def simulate(start, target, dt=0.05, horizon=30, initial_velocity=None,
-             return_velocity=False):
+             return_velocity=False, update_times=None):
     pos = start.copy()
     vel = np.zeros_like(pos) if initial_velocity is None else initial_velocity.copy()
     history = [pos]
     settled = 0
     for step in range(1, int(horizon/dt) + 1):
+        if update_times is not None:
+            before = perf_counter_ns()
         pos, vel = advance(pos, vel, target, dt)
+        if update_times is not None:
+            update_times.append(perf_counter_ns() - before)
         history.append(pos)
         within = (np.linalg.norm(pos-target, axis=1).max() <= 0.10
                   and np.linalg.norm(vel, axis=1).max() <= 0.10)
