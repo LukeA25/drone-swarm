@@ -1,8 +1,10 @@
 # Drone Swarm Formation Control and Collision Avoidance
 
-The current 3D experiment moves 60 drones through **sphere → grid → double helix**.
-A simplified point model generates reference motion. A separate experiment uses
-Crazyflie quadrotors in PyBullet to track that motion.
+This project compares centralized departure scheduling with onboard collision
+avoidance for 60 simulated drones. The point-model benchmark measures
+separation, settling, computation, and communication. PyBullet runs
+measure how Crazyflie quadrotors track the planned motion and respond
+to onboard steering.
 
 ![60-drone reference animation](docs/assets/swarm-3d.gif)
 
@@ -84,8 +86,8 @@ Reference-model arrival requires every drone's position error ≤ 0.100 m and
 speed ≤ 0.100 m/s for consecutive samples spanning 0.500 s. Each arrival is
 followed by a 1.000 s controlled hold. Position and velocity carry through
 formation transitions. The PyBullet experiment follows this reference schedule
-and reports final position errors. It does not independently wait for actual
-quadrotor settling.
+and reports final position errors. The replay mode also evaluates actual
+quadrotor settling and reports RMS and peak tracking error.
 
 The detector checks each unique pair's closest approach along the straight
 segment between consecutive samples. One contiguous episode below 0.750 m
@@ -93,7 +95,7 @@ counts as one spacing violation for that pair. These are center-spacing
 measurements. Physical contact counts are not collected. Animation highlights
 use separation at displayed frames.
 
-Observed results for the minimum-distance assignment:
+Baseline results for the original minimum-distance assignment:
 
 | Transition | Reference episodes | PyBullet episodes | PyBullet minimum separation | PyBullet worst final error |
 |---|---:|---:|---:|---:|
@@ -115,7 +117,10 @@ a transition stress case. These results describe that selected experiment.
 | `drone_swarm/demo3d.py` | 3D reference animation |
 | `drone_swarm/physics_demo.py` | Single-quadrotor hover and movement demo |
 | `drone_swarm/physics_swarm.py` | 60-quadrotor reference tracking experiment |
-| `tests/` | Automated baseline checks |
+| `drone_swarm/avoidance.py` | Departure scheduling and reactive avoidance |
+| `drone_swarm/controller.py` | Command delivery, launch timing, and peer telemetry |
+| `drone_swarm/architecture_experiments.py` | Centralized and onboard controller benchmark |
+| `tests/` | Simulation, avoidance, and controller tests |
 | `docs/assets/` | Existing plots and animation |
 | `outputs/` | Suggested location for generated files, ignored by Git |
 
@@ -129,31 +134,46 @@ python -m unittest discover -s tests -v
 python -m drone_swarm.physics_swarm
 ```
 
-The six baseline tests check crossing detection, episode counting, equilibrium,
-motion limits, assignments, arrival, and the 3D helix transition at two timesteps.
-Physics verification is a separate headless integration run.
+The tests cover motion limits, target assignment, arrival, spacing, scheduling,
+and telemetry delivery. Physics verification is a separate headless run.
 
-## Remaining work
+## Collision avoidance comparisons
 
-- Add collision-aware centralized trajectory planning.
-- Compare it with direct target tracking across multiple transitions.
-- Verify actual quadrotor settling and tracking error throughout the motion.
-- Evaluate safety, completion time, total travel, and planning cost.
-
-## Initialize Git and push
-
-Run these commands from the repository root after reviewing the files:
+Run the point-model benchmark and replay a completed run:
 
 ```bash
-git init -b main
-git add .
-git status
-git commit -m "Initial drone swarm simulation"
+python -m drone_swarm.experiments
+python -m drone_swarm.demo3d --replay outputs/comparison/grid-helix-reactive.npz
+python -m drone_swarm.physics_swarm --replay outputs/comparison/grid-helix-reactive.npz
 ```
 
-Create an empty GitHub repository, then use its URL:
+The last command requires the optional physics dependencies. It evaluates
+quadrotor tracking of the exported reference. The experiment design, results,
+and limitations are in [Collision avoidance experiments](docs/experiments.md).
+
+Run the expanded 80-configuration comparison and then the paired live
+disturbance trials with the physics environment active:
 
 ```bash
-git remote add origin https://github.com/YOUR_USERNAME/drone-swarm.git
-git push -u origin main
+python -m drone_swarm.experiments --output outputs/final-comparison
+python scripts/physics_disturbances.py
 ```
+
+The [final experiment results](docs/final-experiments.md) explain the shared
+60-drone stress case, timing protocol, and live disturbance measurements.
+
+## Operator-command architecture experiment
+
+```bash
+python -m drone_swarm.control_panel --start sphere --method onboard --link fast
+python -m unittest discover -s tests -v
+python -m drone_swarm.architecture_experiments
+sh scripts/architecture_physics.sh
+```
+
+The panel issues a simulated formation request and plays its computed motion
+history. Choose a preset at rest between transitions. The benchmark compares
+ground-planned schedules with per-drone avoidance using delivered peer state.
+It exports median results, per-run event logs and replay trajectories under
+`outputs/architecture`. The physics checks require the optional physics
+dependencies. See [experiment design and results](docs/controller-architecture.md).
