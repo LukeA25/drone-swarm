@@ -52,7 +52,7 @@ class Inbox:
         self.samples[sender] = state
         self.timestamps[sender] = sampled_at
 
-    def correction(self, drone, position, velocity, now):
+    def correction(self, drone, position, velocity, now, *, trigger_distance=1.05):
         ages = now - self.timestamps
         valid = (ages <= .5) & (ages >= 0.)
         valid[drone] = False
@@ -60,7 +60,9 @@ class Inbox:
         estimated = states[:, :3] + ages[valid, None] * states[:, 3:]
         relative = position - estimated
         near = np.linalg.norm(relative, axis=1) <= 4.
-        return pairwise_corrections(relative[near], velocity - states[near, 3:]).sum(axis=0)
+        return pairwise_corrections(
+            relative[near], velocity - states[near, 3:], trigger_distance=trigger_distance
+        ).sum(axis=0)
 
 
 class PeerTelemetry:
@@ -95,10 +97,13 @@ class Outcome:
     target: np.ndarray
 
 
-def request_formation(start, formation, method, profile, *, slots=None, planner=schedule_paths):
+def request_formation(start, formation, method, profile, *, slots=None, planner=schedule_paths,
+                      onboard_compute_delay_s=0.):
     """Run a request from stationary poses and return timing, traffic, and trajectories."""
     if method not in METHODS:
         raise ValueError(f"Unknown method {method!r}")
+    if not 0. <= onboard_compute_delay_s <= DT:
+        raise ValueError("Onboard compute delay must be between zero and one control period.")
     link = Link(profile)
     count = len(start)
     connected = link.connect(count)
@@ -144,6 +149,8 @@ def request_formation(start, formation, method, profile, *, slots=None, planner=
     velocity = np.zeros_like(start)
     history = [position.copy()]
     peers = PeerTelemetry(link, count) if reference is None else None
+    compute_delay = onboard_compute_delay_s if peers is not None else 0.
+    previous_acceleration = np.zeros_like(start)
     update_times = []
     accumulated = np.zeros(count)
     settled = 0
@@ -174,8 +181,15 @@ def request_formation(start, formation, method, profile, *, slots=None, planner=
 
         update_times.append(timing)
         accumulated += timing
-        velocity = limit(velocity + DT * limit(np.asarray(accelerations), MAX_ACCEL), MAX_SPEED)
-        position = position + DT * velocity
+        acceleration = limit(np.asarray(accelerations), MAX_ACCEL)
+        if compute_delay:
+            # Keep the previous command active while this tick's command is computed.
+            velocity = limit(velocity + compute_delay * previous_acceleration, MAX_SPEED)
+            position = position + compute_delay * velocity
+            previous_acceleration = acceleration
+        remaining = DT - compute_delay
+        velocity = limit(velocity + remaining * acceleration, MAX_SPEED)
+        position = position + remaining * velocity
         history.append(position.copy())
         end = launch + (step + 1) * DT
         if first_motion is None and np.any(np.linalg.norm(velocity, axis=1) > .001):
@@ -197,6 +211,7 @@ def request_formation(start, formation, method, profile, *, slots=None, planner=
                    min_spacing_m=gap, episodes=episodes, travel_m=travel,
                    command_bytes=sum(size for kind, size in link.traffic.items() if kind != "state"),
                    telemetry_bytes=link.traffic.get("state", 0),
+                   modeled_compute_delay_ms=compute_delay * 1e3,
                    max_telemetry_delivery_s=peers.max_delivery_delay if peers else 0.,
                    slowest_drone_p95_update_us=np.percentile(update_times, 95, axis=0).max(),
                    busiest_drone_compute_ms=accumulated.max() / 1e3)

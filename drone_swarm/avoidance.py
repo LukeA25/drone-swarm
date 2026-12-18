@@ -73,14 +73,14 @@ def avoidance_acceleration(position, velocity):
     return acceleration
 
 
-def pairwise_corrections(relative, motion):
+def pairwise_corrections(relative, motion, *, trigger_distance=1.05):
     """Compute the repulsive contribution from each observed relative state."""
     speed_squared = np.sum(motion**2, axis=1)
     closing = -np.sum(relative * motion, axis=1)
     ahead = np.clip(closing / np.maximum(speed_squared, 1e-12), 0, 0.8)
     predicted = relative + ahead[:, None] * motion
     gap = np.linalg.norm(predicted, axis=1)
-    active = (gap < 1.05) & ((closing > 0.05) | (gap < SAFE))
+    active = (gap < trigger_distance) & ((closing > 0.05) | (gap < SAFE))
     # At a symmetric head-on crossing, choose a perpendicular direction.
     side = np.cross(motion, [0., 0., 1.])
     vertical = np.linalg.norm(side, axis=1) < 1e-8
@@ -88,7 +88,7 @@ def pairwise_corrections(relative, motion):
     head_on = gap < 1e-8
     predicted[head_on] = side[head_on]
     direction = predicted / np.maximum(np.linalg.norm(predicted, axis=1, keepdims=True), 1e-12)
-    strength = np.where(active, 4 * np.maximum(1.05 - gap, 0), 0.)
+    strength = np.where(active, 4 * np.maximum(trigger_distance - gap, 0), 0.)
     return direction * strength[:, None]
 
 

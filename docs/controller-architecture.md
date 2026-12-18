@@ -4,7 +4,7 @@ Luke Anderson · Vanderbilt University · CS 6376-01 Hybrid/Embedded Systems
 
 ## Abstract
 
-A formation change distributes work across a ground controller, a shared link, and individual quadrotors. This study compares two implementations for 60 simulated drones. One computes departure schedules centrally and transmits sampled trajectories. The other sends destinations and relies on local avoidance using delivered neighbor telemetry. Across 20 matched point-model conditions, the centralized implementation met both clearance and arrival criteria in 12 cases and the onboard implementation in 17. The expanded grid-to-double-helix transition exhibits a reversal: centralized planning settles sooner on the fast link, while onboard avoidance settles sooner on the delayed and constrained links. A link below the offered telemetry rate causes the onboard method to violate spacing. Selected PyBullet tests further show that the simulated onboard implementation preserves spacing yet misses the arrival tolerance. The results support using the checked centralized schedule in the tested physics case and show what communication and tracking behavior an onboard alternative would need to improve.
+A formation change distributes work across a ground controller, a shared link, and individual quadrotors. This study compares two implementations for 60 simulated drones. One computes departure schedules centrally and transmits sampled trajectories. The other sends destinations and relies on local avoidance using delivered neighbor telemetry. Across 20 matched point-model conditions, the centralized implementation met both clearance and arrival criteria in 12 cases and the onboard implementation in 17. The expanded grid-to-double-helix transition exhibits a reversal: centralized planning settles sooner on the fast link, while onboard avoidance settles sooner on the delayed and constrained links. A link below the offered telemetry rate causes the onboard method to violate spacing. In PyBullet, both original onboard runs preserved spacing but timed out. Both passed after tuning the avoidance trigger. A follow-up tuning change let both tested onboard physics replays settle. The results favor onboard avoidance when the network can sustain fresh telemetry and the controller has demonstrated settling for the intended transition.
 
 ## Introduction
 
@@ -42,6 +42,8 @@ A physics check uses the identical expanded formation and Crazyflie models in gy
 
 ### Results
 
+The [reproduction guide](../reproduction/README.md) maps the archived tables to runnable commands.
+
 | Link for expanded helix | Central first motion (s) | Onboard first motion (s) | Central settle (s) | Onboard settle (s) | Onboard min. spacing (m) |
 |---|---:|---:|---:|---:|---:|
 | Fast | 0.591 | 0.121 | 6.891 | 7.021 | 0.898 |
@@ -53,13 +55,32 @@ In the expanded run, the central method held 0.768 m minimum spacing across prof
 
 Across all conditions, centralized planning succeeded in 12 of 20 configurations. It exhausted the timing search for the original grid-to-helix and grid-to-X transitions on all four links. Onboard avoidance succeeded in 17 of 20 configurations. Its failures occurred on the saturated link for both grid-to-helix geometries and grid-to-X. For the expanded saturated case, the last queued state message had a modeled sample-to-delivery delay of 3.365 s. This exceeds the 0.500 s observation limit, illustrating why a small launch message alone does not ensure safe execution.
 
-| Expanded helix in PyBullet | Minimum spacing (m) | Violations | Settled after launch (s) |
-|---|---:|---:|---:|
-| Centralized reference | 0.778 | 0 | 6.333 |
-| Live onboard, fast | 0.900 | 0 | Timeout |
-| Live onboard, constrained | 0.858 | 0 | Timeout |
+### Onboard computation delay sensitivity
 
-Final worst position errors for live onboard execution were 0.344 m and 0.391 m. The point-model advantage therefore does not establish a faster successful onboard quadrotor transition. The check does not isolate the source of the remaining tracking error.
+Reruns assumed a fixed 0.1, 1, or 5 ms of controller computation per drone per 50 ms tick. Each drone holds its previous acceleration during that delay and applies the new command for the rest of the tick. Motion and settling are assessed at the regular 50 ms samples. The delay values are sensitivity inputs. Runtime on the Crazyflie was unmeasured.
+
+For the expanded grid-to-helix case, the 1 ms rerun gave onboard command-to-settle times of 6.971 s on the fast link, 7.303 s on the delayed link, and 7.340 s on the constrained link. The saturated link failed clearance with a minimum spacing of 0.673 m. The expanded case kept the same ordering of architectures at every tested delay. Each of the three reruns gave 17 of 20 clear onboard configurations and 12 of 20 clear centralized configurations.
+
+```bash
+for delay in 0.1 1 5; do
+    python -m drone_swarm.architecture_experiments --onboard-compute-ms "$delay" \
+        --output "outputs/delay-${delay}ms"
+done
+```
+
+### Physics replay
+
+| Expanded helix in PyBullet | Minimum spacing (m) | Violations | Settled after launch (s) | Worst final position error (m) |
+|---|---:|---:|---:|---:|
+| Centralized reference | 0.778 | 0 | 6.333 | 0.076 |
+| Onboard, fast, 1.050 m trigger | 0.900 | 0 | Timeout | 0.344 |
+| Onboard, constrained, 1.050 m trigger | 0.858 | 0 | Timeout | 0.391 |
+| Onboard, fast, 0.900 m trigger | 0.856 | 0 | 6.188 | 0.070 |
+| Onboard, constrained, 0.900 m trigger | 0.869 | 0 | 6.292 | 0.065 |
+
+In the original fast-link replay, corrections were still active at the 30 s cutoff. The closest assigned goals are 0.965 m apart, so small closing motions near the formation can still trigger corrections at 1.050 m. Reducing only the physics replay trigger to 0.900 m let both onboard runs settle. It also reduced minimum separation on the fast link. The spacing requirement remains 0.750 m, and both runs use the same 0.100 m position and 0.100 m/s speed tolerances held for 0.500 s. Settling times exclude launch communication. This follow-up tunes the tested physics scenario. The point-model benchmark retains its original trigger.
+
+Run `scripts/architecture_physics.sh` with the PyBullet environment to reproduce the revised runs. For the original onboard setting, pass `--avoidance-trigger 1.05` with `--onboard-link` to `python -m drone_swarm.physics_swarm`.
 
 ## Related Work
 
@@ -67,7 +88,7 @@ Crazyswarm demonstrates the feasibility of operating a large physical nano-quadr
 
 ## Conclusions
 
-For the 60-drone physics transition tested here, use the checked centralized reference: it met the clearance and settling criteria, while the tested live onboard controller met clearance alone. Use a feasibility check before launch, since the timing-only planner exhausted its search on two denser transitions. At the point-model level, the choice changes with link conditions. Onboard avoids most launch traffic and can settle earlier when reference upload is expensive, but sustained state broadcasts require capacity above their offered load. An onboard design therefore needs both bounded state age and a demonstrated settling result under quadrotor dynamics. These results apply to the tested scheduler, feedback rule, message representation, and simulator. Compressed references, adaptive telemetry, other onboard control laws, and physical flight are distinct experiments.
+Use onboard avoidance when the link can sustain fresh peer telemetry under the expected swarm load and the controller has passed spacing and settling checks for the intended transition. The tested 250 kbps profile supported the 187.2 kbps application load, while the 125 kbps profile saturated. Real link budgets must also account for overhead and verify state age under load. A verified centralized schedule is an alternative when continuous peer telemetry is impractical. The tested departure-time search exhausted its candidates on two denser transitions. The tests cover five point-model transitions and a single quadrotor geometry. Embedded runtime and physical flight remain unmeasured.
 
 ## References
 

@@ -3,7 +3,7 @@ import unittest
 import numpy as np
 
 from drone_swarm.avoidance import PlanningError
-from drone_swarm.controller import HEADER, Inbox, Link, request_formation
+from drone_swarm.controller import DT, HEADER, Inbox, Link, request_formation
 from drone_swarm.experiments import scenario
 
 
@@ -44,3 +44,11 @@ class ControllerChecks(unittest.TestCase):
         self.assertEqual(run.summary["status"], "planning_failed")
         self.assertEqual(run.summary["command_bytes"], 0)
         self.assertNotIn("launch_s", run.events)
+
+    def test_onboard_compute_delay_holds_previous_command(self):
+        start, target = scenario("crossing")
+        run = request_formation(start, "crossing", "onboard", "fast", slots=target,
+                                onboard_compute_delay_s=DT)
+        np.testing.assert_array_equal(run.history[1], start)
+        self.assertGreater(np.linalg.norm(run.history[2] - start), 0.)
+        self.assertAlmostEqual(run.events["first_motion_s"] - run.events["launch_s"], 2 * DT)

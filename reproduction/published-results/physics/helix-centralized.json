@@ -1,0 +1,12 @@
+{
+  "reference": "grid-helix-1.10-fast-centralized",
+  "live_avoidance": false,
+  "impulse_mps": null,
+  "min_spacing_m": 0.777932372167568,
+  "episodes": 0,
+  "travel_m": 116.67398484712103,
+  "final_error_m": 0.07620860479440335,
+  "settled_s": 6.333333333333333,
+  "tracking_rms_m": 0.023063731099886003,
+  "tracking_peak_m": 0.12347982528817489
+}

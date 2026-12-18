@@ -1,0 +1,8 @@
+{
+  "method": "live_onboard",
+  "link": "constrained",
+  "min_spacing_m": 0.8579575132143343,
+  "episodes": 0,
+  "settled_s": null,
+  "final_error_m": 0.3909389545866603
+}

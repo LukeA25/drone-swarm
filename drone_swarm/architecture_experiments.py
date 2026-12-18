@@ -23,9 +23,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=Path("outputs/architecture"))
     parser.add_argument("--repeats", type=int, default=3)
+    parser.add_argument("--onboard-compute-ms", type=float, default=0.,
+                        help="Assumed onboard controller runtime per update in milliseconds")
     args = parser.parse_args()
     if args.repeats < 1:
         parser.error("--repeats must be positive")
+    if not 0. <= args.onboard_compute_ms <= DT * 1000:
+        parser.error(f"--onboard-compute-ms must be between 0 and {DT * 1000:g}")
     args.output.mkdir(parents=True, exist_ok=True)
     rows = []
     runs = []
@@ -39,7 +43,8 @@ def main():
                 stem = f"{case}-{link}-{method}"
                 samples = []
                 for repeat in range(args.repeats):
-                    result = request_formation(start, destination, method, link, slots=slots)
+                    result = request_formation(start, destination, method, link, slots=slots,
+                                               onboard_compute_delay_s=args.onboard_compute_ms / 1000)
                     samples.append(result.summary)
                     runs.append(dict(case=case, repeat=repeat + 1, events=result.events,
                                      **result.summary))

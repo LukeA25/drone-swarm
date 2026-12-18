@@ -1,0 +1,8 @@
+{
+  "method": "live_onboard",
+  "link": "fast",
+  "min_spacing_m": 0.900245419434773,
+  "episodes": 0,
+  "settled_s": null,
+  "final_error_m": 0.344439607351401
+}

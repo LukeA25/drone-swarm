@@ -11,7 +11,7 @@ from gym_pybullet_drones.utils.enums import DroneModel
 from .avoidance import avoidance_acceleration
 from .controller import LINKS, Link, PeerTelemetry
 from .model import MAX_ACCEL, MAX_SPEED, limit
-from .simulation import metrics, run_show
+from .simulation import SAFE, metrics, run_show
 from .planner import formation3d
 
 
@@ -23,14 +23,25 @@ def main():
                         help="Apply avoidance to actual quadrotor states during replay")
     parser.add_argument("--onboard-link", choices=LINKS,
                         help="Use live neighbor telemetry and track the replay's assigned goals")
+    parser.add_argument("--avoidance-trigger", type=float,
+                        help="Predicted separation in meters that triggers onboard avoidance (default: 0.900)")
     parser.add_argument("--impulse", type=float, nargs=3, metavar=("VX", "VY", "VZ"),
                         help="Velocity change in m/s for drone 0 at 1 s")
     parser.add_argument("--metrics-json", type=Path, help="Write replay metrics as JSON")
+    parser.add_argument("--tracking-plot", type=Path,
+                        help="Save RMS and maximum position tracking error for a reference replay")
     args = parser.parse_args()
     if not args.replay and (args.live_avoidance or args.impulse or args.metrics_json or args.onboard_link):
         parser.error("Live avoidance, impulses, and metric output require --replay")
+    if args.tracking_plot and (not args.replay or args.onboard_link):
+        parser.error("--tracking-plot requires a reference replay without --onboard-link")
     if args.onboard_link and args.live_avoidance:
         parser.error("Choose one live avoidance mode")
+    if args.avoidance_trigger is not None and not args.onboard_link:
+        parser.error("--avoidance-trigger requires --onboard-link")
+    trigger_distance = 0.90 if args.avoidance_trigger is None else args.avoidance_trigger
+    if not np.isfinite(trigger_distance) or trigger_distance < SAFE:
+        parser.error(f"--avoidance-trigger must be finite and at least {SAFE:.3f} m")
     if args.impulse and not np.all(np.isfinite(args.impulse)):
         parser.error("--impulse requires finite values")
     dt = 0.05
@@ -93,7 +104,8 @@ def main():
                 if tick == 0 or tick * 10 // hz != (tick - 1) * 10 // hz:
                     peers.broadcast(now, pos, vel)
                 peers.deliver(now)
-                correction = np.asarray([inbox.correction(j, pos[j], vel[j], now)
+                correction = np.asarray([inbox.correction(j, pos[j], vel[j], now,
+                                                         trigger_distance=trigger_distance)
                                          for j, inbox in enumerate(peers.inboxes)])
                 acceleration = limit(goal - desired_position - 2 * desired_velocity + correction,
                                      MAX_ACCEL)
@@ -135,7 +147,8 @@ def main():
                     arrival = None
             settled = "unverified" if arrival is None else f"{arrival:.3f} s"
             if peers is not None:
-                result = dict(method="live_onboard", link=args.onboard_link, min_spacing_m=float(gap),
+                result = dict(method="live_onboard", link=args.onboard_link,
+                              avoidance_trigger_m=trigger_distance, min_spacing_m=float(gap),
                               episodes=count, settled_s=arrival, final_error_m=float(worst_errors[-1]))
                 if args.metrics_json:
                     args.metrics_json.write_text(json.dumps(result, indent=2) + "\n")
@@ -150,6 +163,17 @@ def main():
             errors = np.linalg.norm(actual[moving] - nominal, axis=2)
             rms = np.sqrt(np.mean(errors**2))
             peak = errors.max()
+            if args.tracking_plot:
+                from matplotlib.figure import Figure
+
+                fig = Figure(figsize=(8, 4), layout="constrained")
+                ax = fig.subplots()
+                ax.plot(sample_times[moving], np.sqrt(np.mean(errors**2, axis=1)), label="Swarm RMS")
+                ax.plot(sample_times[moving], errors.max(axis=1), label="Swarm maximum")
+                ax.set(xlabel="Time since launch (s)", ylabel="Position tracking error (m)")
+                ax.legend()
+                args.tracking_plot.parent.mkdir(parents=True, exist_ok=True)
+                fig.savefig(args.tracking_plot)
             if args.metrics_json:
                 args.metrics_json.write_text(json.dumps(dict(
                     reference=args.replay.stem, live_avoidance=args.live_avoidance,

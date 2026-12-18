@@ -1,0 +1,3 @@
+*.pdf binary
+*.npz binary
+*.csv text eol=lf

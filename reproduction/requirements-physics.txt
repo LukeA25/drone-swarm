@@ -1,0 +1,4 @@
+-c constraints.txt
+pybullet==3.2.7
+gymnasium==1.4.0
+transforms3d==0.4.2
