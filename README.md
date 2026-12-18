@@ -4,7 +4,9 @@
 
 A Vanderbilt CS 6376 project comparing centralized departure scheduling with onboard collision avoidance for 60 simulated quadrotors. The point model measures command-to-settle time, spacing, computation, and traffic. A separate PyBullet replay measures Crazyflie flight tracking and settling after launch.
 
-![60-drone reference animation](docs/assets/swarm-3d.gif)
+![60 simulated drones moving from a grid to a double helix using local collision avoidance, with a minimum-separation plot](docs/assets/grid-helix-local-avoidance.gif)
+
+*Grid to double helix with local collision avoidance in the point model.*
 
 ## Findings
 
